@@ -1,0 +1,533 @@
+getgenv().AxiomDieselSteel then
+    return game:GetService("StarterGui"):SetCore("SendNotification", {
+        Title = "XENON PRIME",
+        Text = "Script is already running. Unload it first for a fresh load.",
+    })
+end
+local RUN_ID = (getgenv().AxiomRunId or 0) + 1
+getgenv().AxiomRunId = RUN_ID
+getgenv().AxiomDieselSteel = RUN_ID
+getgenv().AxiomFarmError = nil
+local AXIOM_PAID = true
+
+local XenonUI = (function()
+    local LIBRARY_URL = "https://pastefy.app/gbowm4Tn/raw"
+    local LOGO_URL = "https://pastify.net/GbfiiH/raw"
+    local ICON_URL = "https://pastify.net/XGcP7s/raw"
+    local TOAST_SECONDS = 4
+    local WHITE = Color3.fromRGB(255, 255, 255)
+    local GREY = Color3.fromRGB(165, 165, 175)
+    local DARK = Color3.fromRGB(20, 20, 20)
+    local CYAN = Color3.fromRGB(104, 232, 255)
+    local RING_BLUE = Color3.fromRGB(47, 120, 185)
+
+    local Players = game:GetService("Players")
+    local UserInputService = game:GetService("UserInputService")
+
+    local function decodeBase64(data)
+        local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        local bytes, buffer, bits = {}, 0, 0
+        for char in string.gmatch(data, "[%w%+/]") do
+            buffer = buffer * 64 + string.find(alphabet, char, 1, true) - 1
+            bits = bits + 6
+            if bits >= 8 then
+                bits = bits - 8
+                local divisor = 2 ^ bits
+                table.insert(bytes, string.char(math.floor(buffer / divisor)))
+                buffer = buffer % divisor
+            end
+        end
+        return table.concat(bytes)
+    end
+
+    local function snapSliderValue(value, range, increment)
+        local low, high = range[1], range[2]
+        local clamped = math.clamp(tonumber(value) or low, low, high)
+        if increment and increment > 0 then
+            clamped = low + math.floor((clamped - low) / increment + 0.5) * increment
+        end
+        return math.clamp(clamped, low, high)
+    end
+
+    local function formatNumber(value)
+        if value == math.floor(value) then return tostring(math.floor(value)) end
+        return string.format("%.2f", value)
+    end
+
+    local function callSafely(callback, ...)
+        if type(callback) == "function" then
+            pcall(callback, ...)
+        end
+    end
+
+    local function create(className, properties, parent)
+        local instance = Instance.new(className)
+        for key, value in pairs(properties) do instance[key] = value end
+        instance.Parent = parent
+        return instance
+    end
+
+    local function round(instance, radius)
+        create("UICorner", {CornerRadius = UDim.new(0, radius)}, instance)
+    end
+
+    local function capture(parent, build)
+        local existing = {}
+        for _, child in ipairs(parent:GetChildren()) do existing[child] = true end
+        local result = build()
+        local added = {}
+        for _, child in ipairs(parent:GetChildren()) do
+            if not existing[child] then table.insert(added, child) end
+        end
+        return added, result
+    end
+
+    local function customAsset(fileName, url)
+        local toAsset = getcustomasset or getsynasset
+        if type(writefile) ~= "function" or type(toAsset) ~= "function" then return "" end
+        local ok, asset = pcall(function()
+            local png = decodeBase64(game:HttpGet(url))
+            assert(png:sub(2, 4) == "PNG", "not a PNG")
+            writefile(fileName, png)
+            return toAsset(fileName)
+        end)
+        return ok and asset or ""
+    end
+
+    local function loadLibrary()
+        local source = game:HttpGet(LIBRARY_URL)
+        local patched, count = source:gsub("(ToggleFunc:Set%(not ToggleFunc%.Value%)%s*end%))", "%1\nreturn ToggleFunc")
+        assert(count == 1, "the library changed and the toggle patch no longer applies")
+        return loadstring(patched)()
+    end
+
+    local UI = {}
+
+    function UI:CreateWindow(config)
+        local loaded, library = pcall(loadLibrary)
+        if not loaded then
+            getgenv().AxiomDieselSteel = nil
+            error("[XENON PRIME] UI library failed to load: " .. tostring(library), 0)
+        end
+
+        local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+        local host = (type(gethui) == "function" and gethui()) or game:GetService("CoreGui")
+        for _, parent in ipairs({host, playerGui}) do
+            for _, name in ipairs({"XenonPrimeWindow", "XenonPrimeOrb"}) do
+                pcall(function() parent:FindFirstChild(name):Destroy() end)
+            end
+        end
+
+        local added, nova = capture(playerGui, function()
+            return library:NewWindow({
+                Title = config.Title,
+                Description = config.Description,
+                Icon = customAsset("XenonPrime_emblem.png", ICON_URL),
+                Logo = customAsset("XenonPrime_logo.png", LOGO_URL),
+            })
+        end)
+        local windowGui, orbGui
+        for _, gui in ipairs(added) do
+            if gui.Name == "NovaUI_Premium" then windowGui = gui else orbGui = gui end
+        end
+
+        windowGui.Name, orbGui.Name = "XenonPrimeWindow", "XenonPrimeOrb"
+        for _, gui in ipairs({windowGui, orbGui}) do
+            gui.ResetOnSpawn = false
+            gui.DisplayOrder = 10000
+            pcall(function() gui.Parent = host end)
+        end
+
+        local pageLayout = windowGui:FindFirstChildWhichIsA("UIPageLayout", true)
+        pageLayout.TouchInputEnabled = false
+        pageLayout.ScrollWheelInputEnabled = false
+        pageLayout.GamepadInputEnabled = false
+
+        local headerIcon = windowGui:FindFirstChild("LogoHub", true)
+        headerIcon.ScaleType = Enum.ScaleType.Fit
+        headerIcon.Position = UDim2.new(0, 14, 0, 6)
+        headerIcon.Size = UDim2.new(0, 32, 0, 32)
+
+        local orb = orbGui:FindFirstChildWhichIsA("ImageButton")
+        orb.BackgroundColor3 = Color3.fromRGB(7, 8, 16)
+        orb:FindFirstChildOfClass("UIStroke").Color = RING_BLUE
+        if orb.Image == "" then
+            create("TextLabel", {
+                BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0),
+                Font = Enum.Font.GothamBold, TextSize = 16, TextColor3 = CYAN, Text = "XP",
+            }, orb)
+        end
+
+        local layoutList = windowGui:FindFirstChild("Layout List", true)
+        local connections = {}
+        local Window = {Destroyed = false, OnClose = nil, Guis = {windowGui, orbGui}}
+
+        local toastHolder = create("Frame", {
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(1, 1),
+            Position = UDim2.new(1, -12, 1, -12),
+            Size = UDim2.new(0, 280, 1, -24),
+        }, orbGui)
+        create("UIListLayout", {
+            Padding = UDim.new(0, 6),
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            VerticalAlignment = Enum.VerticalAlignment.Bottom,
+        }, toastHolder)
+
+        function Window:Notify(title, content)
+            if self.Destroyed then return end
+            local toast = create("Frame", {
+                BackgroundColor3 = Color3.fromRGB(9, 9, 9),
+                BorderSizePixel = 0,
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+            }, toastHolder)
+            round(toast, 6)
+            create("UIStroke", {Color = RING_BLUE, Thickness = 1}, toast)
+            create("UIPadding", {
+                PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8),
+                PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10),
+            }, toast)
+            create("UIListLayout", {Padding = UDim.new(0, 2)}, toast)
+            create("TextLabel", {
+                BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 16),
+                Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = CYAN,
+                TextXAlignment = Enum.TextXAlignment.Left, Text = tostring(title),
+            }, toast)
+            create("TextLabel", {
+                BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true,
+                Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = WHITE,
+                TextXAlignment = Enum.TextXAlignment.Left, Text = tostring(content),
+            }, toast)
+            task.delay(TOAST_SECONDS, function() toast:Destroy() end)
+        end
+
+        function Window:Destroy()
+            if self.Destroyed then return end
+            self.Destroyed = true
+            for _, connection in ipairs(connections) do connection:Disconnect() end
+            table.clear(connections)
+            windowGui:Destroy()
+            orbGui:Destroy()
+        end
+
+        windowGui.Destroying:Connect(function()
+            if Window.Destroyed then return end
+            task.defer(Window.OnClose or function() Window:Destroy() end)
+        end)
+
+        table.insert(connections, UserInputService.InputBegan:Connect(function(input, processed)
+            if not processed and input.KeyCode == Enum.KeyCode[config.ToggleUIKeybind] then
+                windowGui.Enabled = not windowGui.Enabled
+            end
+        end))
+
+        function Window:CreateTab(tabName)
+            local pages, novaTab = capture(layoutList, function() return nova:T(tabName) end)
+            local page = pages[1]
+            local section, list, order = nil, nil, 0
+            local Tab = {}
+
+            local function openSection(title)
+                local frames, novaSection = capture(page, function() return novaTab:AddSection(title) end)
+                section, list = novaSection, frames[1]:FindFirstChild("SectionList")
+                order = order + 1
+                frames[1].LayoutOrder = order
+            end
+
+            local function addRow(build)
+                if not section then openSection("General") end
+                local rows, result = capture(list, function() return build(section) end)
+                order = order + 1
+                rows[1].LayoutOrder = order
+                return rows[1], result
+            end
+
+            function Tab:CreateSectionLabel(text)
+                openSection(text)
+            end
+
+            function Tab:CreateLabel(text)
+                local row = addRow(function(target) target:AddSeperator(text) end)
+                local label = row:FindFirstChild("Title")
+                row.AutomaticSize = Enum.AutomaticSize.Y
+                label.Size = UDim2.new(1, -20, 0, 0)
+                label.AutomaticSize = Enum.AutomaticSize.Y
+                label.TextWrapped = true
+                label.TextColor3 = GREY
+            end
+
+            function Tab:CreateButton(cfg)
+                local row = addRow(function(target)
+                    target:AddButton({Title = cfg.Name, Callback = function() callSafely(cfg.Callback) end})
+                end)
+                row:FindFirstChild("Title").TextTruncate = Enum.TextTruncate.AtEnd
+            end
+
+            function Tab:CreateToggle(cfg)
+                local element = {CurrentValue = cfg.CurrentValue == true}
+                local live = false
+                local row, toggle = addRow(function(target)
+                    return target:AddToggle({
+                        Title = cfg.Name,
+                        Default = element.CurrentValue,
+                        Callback = function(state)
+                            element.CurrentValue = state
+                            if live then callSafely(cfg.Callback, state) end
+                        end,
+                    })
+                end)
+                live = true
+                row:FindFirstChild("Title").TextTruncate = Enum.TextTruncate.AtEnd
+                function element:Set(value) toggle:Set(value == true) end
+                callSafely(cfg.Callback, element.CurrentValue)
+                return element
+            end
+
+            function Tab:CreateSlider(cfg)
+                local range, increment = cfg.Range, cfg.Increment
+                local element = {CurrentValue = snapSliderValue(cfg.CurrentValue, range, nil)}
+                local row = addRow(function()
+                    create("Frame", {
+                        Name = "Slider", BackgroundColor3 = WHITE, BackgroundTransparency = 0.95,
+                        BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 40),
+                    }, list)
+                end)
+                round(row, 3)
+                local unit = cfg.Suffix and (" [" .. cfg.Suffix:gsub("^%s+", "") .. "]") or ""
+                create("TextLabel", {
+                    BackgroundTransparency = 1, Position = UDim2.new(0, 10, 0, 0),
+                    Size = UDim2.new(1, -194, 1, 0), Font = Enum.Font.GothamBold, TextSize = 12,
+                    TextColor3 = WHITE, TextWrapped = true,
+                    TextXAlignment = Enum.TextXAlignment.Left, Text = cfg.Name .. unit,
+                }, row)
+                local box = create("TextBox", {
+                    AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, -180, 0.5, 0),
+                    Size = UDim2.new(0, 40, 0, 18), BackgroundColor3 = DARK, BorderSizePixel = 0,
+                    Font = Enum.Font.GothamBold, TextSize = 10, TextColor3 = WHITE, Text = "",
+                }, row)
+                round(box, 2)
+                local track = create("Frame", {
+                    AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, -130, 0.5, 0),
+                    Size = UDim2.new(0, 120, 0, 7), BackgroundColor3 = DARK, BorderSizePixel = 0,
+                }, row)
+                round(track, 4)
+                local fill = create("Frame", {Name = "Fill", BackgroundColor3 = WHITE, BorderSizePixel = 0}, track)
+                round(fill, 4)
+                local knob = create("Frame", {
+                    Name = "Knob", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+                    Size = UDim2.new(0, 11, 0, 11), BackgroundColor3 = WHITE, BorderSizePixel = 0,
+                }, fill)
+                round(knob, 6)
+                local hitArea = create("TextButton", {
+                    Text = "", BackgroundTransparency = 1,
+                    Position = UDim2.new(1, -136, 0, 0), Size = UDim2.new(0, 132, 1, 0),
+                }, row)
+
+                local function render()
+                    local span = range[2] - range[1]
+                    local ratio = span > 0 and (element.CurrentValue - range[1]) / span or 0
+                    fill.Size = UDim2.new(ratio, 0, 1, 0)
+                    box.Text = formatNumber(element.CurrentValue)
+                end
+
+                function element:Set(value)
+                    self.CurrentValue = snapSliderValue(value, range, increment)
+                    render()
+                    callSafely(cfg.Callback, self.CurrentValue)
+                end
+
+                local activeInput
+                local function setFromPosition(x)
+                    local ratio = math.clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+                    local value = snapSliderValue(range[1] + ratio * (range[2] - range[1]), range, increment)
+                    if value ~= element.CurrentValue then element:Set(value) end
+                end
+                hitArea.InputBegan:Connect(function(input)
+                    if input.UserInputType ~= Enum.UserInputType.MouseButton1
+                        and input.UserInputType ~= Enum.UserInputType.Touch then return end
+                    activeInput = input
+                    page.ScrollingEnabled = false
+                    setFromPosition(input.Position.X)
+                end)
+                table.insert(connections, UserInputService.InputChanged:Connect(function(input)
+                    if activeInput and (input == activeInput or input.UserInputType == Enum.UserInputType.MouseMovement) then
+                        setFromPosition(input.Position.X)
+                    end
+                end))
+                table.insert(connections, UserInputService.InputEnded:Connect(function(input)
+                    if activeInput and (input == activeInput or input.UserInputType == Enum.UserInputType.MouseButton1) then
+                        activeInput = nil
+                        page.ScrollingEnabled = true
+                    end
+                end))
+                box.FocusLost:Connect(function()
+                    element:Set(tonumber(box.Text) or element.CurrentValue)
+                end)
+
+                render()
+                callSafely(cfg.Callback, element.CurrentValue)
+                return element
+            end
+
+            function Tab:CreateDropdown(cfg)
+                local current = cfg.CurrentOption
+                if type(current) == "table" then current = current[1] end
+                local element = {Options = table.clone(cfg.Options or {}), CurrentOption = current}
+                local live = false
+                local row, dropdown = addRow(function(target)
+                    return target:AddDropdown({
+                        Title = cfg.Name,
+                        Values = element.Options,
+                        Default = {current},
+                        Callback = function(option)
+                            if not live then return end
+                            element.CurrentOption = option
+                            callSafely(cfg.Callback, option)
+                        end,
+                    })
+                end)
+                live = true
+
+                local title, selects = row:FindFirstChild("Title"), row:FindFirstChild("Selects")
+                title.Size = UDim2.new(1, -175, 1, 0)
+                title.TextTruncate = Enum.TextTruncate.AtEnd
+                selects.Position = UDim2.new(1, -160, 0.5, 0)
+                selects.Size = UDim2.new(0, 150, 0, 22)
+
+                function element:Set(option)
+                    if type(option) == "table" then option = option[1] end
+                    dropdown:Set({option})
+                end
+
+                function element:Refresh(options)
+                    self.Options = table.clone(options)
+                    local kept = table.find(self.Options, self.CurrentOption) ~= nil
+                    if not kept then self.CurrentOption = self.Options[1] end
+                    dropdown:Refresh(self.Options)
+                    live = false
+                    dropdown:Set({self.CurrentOption})
+                    live = true
+                    if not kept and self.CurrentOption ~= nil then
+                        callSafely(cfg.Callback, self.CurrentOption)
+                    end
+                end
+
+                callSafely(cfg.Callback, element.CurrentOption)
+                return element
+            end
+
+            function Tab:CreateInput(cfg)
+                local element = {CurrentValue = tostring(cfg.CurrentValue or "")}
+                local live = false
+                local row = addRow(function(target)
+                    target:AddInput({
+                        Title = cfg.Name,
+                        PlaceHolder = cfg.PlaceholderText,
+                        Default = element.CurrentValue,
+                        Callback = function(text)
+                            element.CurrentValue = text
+                            if live then callSafely(cfg.Callback, text) end
+                        end,
+                    })
+                end)
+                live = true
+
+                local title = row:FindFirstChild("Title")
+                local textBox = row:FindFirstChild("RealTextBox", true)
+                row.Size = UDim2.new(1, 0, 0, 40)
+                title.Size = UDim2.new(1, -150, 1, 0)
+                title.TextWrapped = true
+                textBox.ClearTextOnFocus = false
+
+                function element:Set(value)
+                    self.CurrentValue = tostring(value or "")
+                    textBox.Text = self.CurrentValue
+                    callSafely(cfg.Callback, self.CurrentValue)
+                end
+                return element
+            end
+
+            return Tab
+        end
+
+        return Window
+    end
+
+    return UI
+end)()
+
+local Window = XenonUI:CreateWindow({
+    Title = "XENON PRIME",
+    Description = "Diesel n Steel | Xenon.dev",
+    ToggleUIKeybind = "N",
+})
+
+local setters = {}
+
+local function axiomTab(name, icon)
+    local t = Window:CreateTab(name, icon)
+    for _, method in ipairs({
+        "CreateToggle", "CreateSlider", "CreateDropdown",
+        "CreateInput", "CreateKeybind", "CreateColorPicker",
+    }) do
+        local orig = t[method]
+        if type(orig) == "function" then
+            t[method] = function(self, cfg)
+                cfg = cfg or {}
+                if method == "CreateDropdown" and type(cfg.CurrentOption) == "table" and not cfg.MultipleOptions then
+                    cfg.CurrentOption = cfg.CurrentOption[1]
+                end
+                if cfg.SendNotification == nil then cfg.SendNotification = false end
+                local obj = orig(self, cfg)
+                if cfg.Flag and obj and type(obj.Set) == "function" then
+                    setters[cfg.Flag] = function(v)
+                        pcall(function() obj:Set(v) end)
+                    end
+                end
+                return obj
+            end
+        end
+    end
+    return t
+end
+
+local CashTab = axiomTab("Cash")
+
+CashTab:CreateSectionLabel("Sukli")
+
+CashTab:CreateButton({
+    Name = "Fire Sukli Once",
+    Callback = function()
+        local remote = game:GetService("ReplicatedStorage")
+            :WaitForChild("Jeepney"):WaitForChild("Sukli")
+        remote:FireServer(1735, 24)
+    end,
+})
+
+CashTab:CreateToggle({
+    Name = "Auto Cash",
+    CurrentValue = false,
+    Flag = "AutoCash",
+    Callback = function(state)
+        getgenv().AxiomAutoCash = state
+    end,
+})
+
+task.spawn(function()
+    local remote = game:GetService("ReplicatedStorage")
+        :WaitForChild("Jeepney"):WaitForChild("Sukli")
+    while task.wait(0.5) do
+        if getgenv().AxiomAutoCash then
+            pcall(function() remote:FireServer(1735, 24) end)
+        end
+    end
+end)
+
+getgenv().AxiomAPI = {
+    set = function(flag, value)
+        local fn = setters[flag]
+        if fn then fn(value) end
+    end,
+}
